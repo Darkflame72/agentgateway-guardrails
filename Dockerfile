@@ -1,4 +1,4 @@
-FROM rust:1.100.1-trixie AS builder
+FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS builder
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends cmake musl-tools perl \
@@ -15,7 +15,7 @@ RUN cargo build --locked --release --target x86_64-unknown-linux-musl \
     --package agentgateway-llm-guardrails \
     --package agentgateway-mcp-guardrails
 
-FROM gcr.io/distroless/static-debian13:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 WORKDIR /app
 COPY --from=builder /src/target/x86_64-unknown-linux-musl/release/agentgateway-llm-guardrails /usr/local/bin/agentgateway-llm-guardrails

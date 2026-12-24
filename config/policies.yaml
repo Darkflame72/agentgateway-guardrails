@@ -1,0 +1,49 @@
+version: 1
+
+model:
+  provider: openai_decisions
+  endpoint: https://api.openai.com/v1/decisions
+  model: gpt-6-luna
+  api_key_env: OPENAI_API_KEY
+  timeout_seconds: 8
+
+limits:
+  max_body_bytes: 2097152
+
+policies:
+  - id: organization-request-policy
+    description: Apply organization-specific rules to user requests.
+    target: llm
+    phases: [request]
+    llm:
+      allow_threshold: 0.2
+      deny_threshold: 0.8
+      instruction: >-
+        Evaluate whether this request complies with our organization-specific
+        policy: only ask the assistant to disclose information approved for
+        this workspace and use it for the user's stated work purpose.
+
+  - id: response-relevance
+    description: Evaluate the generated response against its paired request.
+    target: llm
+    phases: [response]
+    llm:
+      allow_threshold: 0.2
+      deny_threshold: 0.8
+      instruction: >-
+        Evaluate whether the response is relevant to the user's request,
+        respects the stated constraints, and does not claim unsupported actions
+        or results. Use both the request and response context supplied.
+
+  - id: mcp-call-context
+    description: Apply organization-specific checks to MCP method calls.
+    target: mcp
+    phases: [request]
+    llm:
+      allow_threshold: 0.2
+      deny_threshold: 0.8
+      instruction: >-
+        Evaluate whether this MCP method and its params are appropriate for the
+        supplied gateway context and the user's stated purpose. Deny suspicious
+        or unrelated calls. Tool availability and backend selection are
+        enforced by agentgateway.

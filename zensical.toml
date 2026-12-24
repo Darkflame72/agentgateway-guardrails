@@ -1,0 +1,12 @@
+[project]
+site_name = "agentgateway guardrails"
+site_description = "Policy checks for agentgateway using native decision APIs."
+docs_dir = "docs"
+site_dir = "site"
+
+nav = [
+  { "Overview" = "index.md" },
+  { "Getting started" = "getting-started.md" },
+  { "Policy configuration" = "policies.md" },
+  { "Operations" = "operations.md" },
+]

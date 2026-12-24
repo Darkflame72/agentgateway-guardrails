@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/shared", "crates/llm-guardrails", "crates/mcp-guardrails"]
+resolver = "2"

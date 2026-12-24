@@ -1,0 +1,9 @@
+.git
+.agents
+.aws
+.codex
+target
+**/target
+Dockerfile*
+README.md
+deploy

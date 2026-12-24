@@ -1,0 +1,6 @@
+/target
+/site
+/.venv
+/.uv-cache
+/.direnv
+/result

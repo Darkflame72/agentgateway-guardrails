@@ -1,0 +1,23 @@
+[package]
+name = "agentgateway-llm-guardrails"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+agentgateway-guardrails-shared = { path = "../shared" }
+anyhow = "1"
+arc-swap = "1"
+async-stream = "0.3"
+axum = { version = "0.8", features = ["http1", "json", "tokio"] }
+clap = { version = "4", features = ["derive", "env"] }
+envoy-types = "0.8"
+opentelemetry = { version = "0.33", features = ["trace"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+tokio-stream = "0.1"
+tonic = { version = "0.14", features = ["transport"] }
+tracing = "0.1"
+tracing-opentelemetry = "0.34"
+
+[dev-dependencies]
+tempfile = "3"

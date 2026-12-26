@@ -16,6 +16,8 @@ use tracing_subscriber::prelude::*;
 #[derive(Clone)]
 pub struct Telemetry {
     evaluations: Counter<u64>,
+    request_outcomes: Counter<u64>,
+    evaluation_failures: Counter<u64>,
     evaluation_duration: Histogram<f64>,
     body_size: Histogram<f64>,
     policy_decisions: Counter<u64>,
@@ -124,6 +126,14 @@ impl Telemetry {
                 .u64_counter("agentgateway.guardrail.evaluations")
                 .with_description("Completed request and response body evaluations")
                 .build(),
+            request_outcomes: instruments
+                .u64_counter("agentgateway.guardrail.request.outcomes")
+                .with_description("Final allow, deny, bypass, or error outcomes per evaluated body")
+                .build(),
+            evaluation_failures: instruments
+                .u64_counter("agentgateway.guardrail.evaluation.failures")
+                .with_description("Evaluation failures by bounded failure category")
+                .build(),
             evaluation_duration: instruments
                 .f64_histogram("agentgateway.guardrail.evaluation.duration")
                 .with_unit("s")
@@ -162,11 +172,22 @@ impl Telemetry {
             KeyValue::new("outcome", outcome.to_owned()),
         ];
         self.evaluations.add(1, &attributes);
+        self.request_outcomes.add(1, &attributes);
         self.evaluation_duration
             .record(elapsed.as_secs_f64(), &attributes);
         self.body_size.record(
             body_bytes as f64,
             &[KeyValue::new("phase", phase.to_owned())],
+        );
+    }
+
+    pub fn record_evaluation_failure(&self, phase: &str, category: &str) {
+        self.evaluation_failures.add(
+            1,
+            &[
+                KeyValue::new("phase", phase.to_owned()),
+                KeyValue::new("category", category.to_owned()),
+            ],
         );
     }
 

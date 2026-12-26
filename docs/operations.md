@@ -27,16 +27,23 @@ concurrency, subject to provider quotas.
 
 ## Rejections and telemetry
 
-Each policy denial is logged with policy ID, phase, and the Decision API score
-reason. MCP denials also return the policy IDs and reasons through agentgateway's
-authorization error. Malformed MCP params are logged and rejected as invalid
-requests. Logs omit request bodies and model response content.
+Each evaluated policy emits a structured `info` (allow) or `warn` (deny) event
+with `policy_id`, `phase`, numeric `probability`, and `reason`. Evaluation errors
+emit an `error` event with phase and error details. Events are emitted inside the
+active evaluation span, so the OpenTelemetry tracing bridge correlates them with
+the trace context automatically when available. These structured attributes are
+suitable for SIEM ingestion; use `service.name`, trace/span IDs, phase, policy ID,
+decision, and probability for filtering and correlation. MCP denials also return
+policy IDs and reasons through agentgateway's authorization error. Malformed MCP
+params are logged and rejected as invalid requests. Logs omit request bodies and
+model response content.
 
 Both adapters export traces, metrics, and logs over OTLP HTTP protobuf. Set
 `OTEL_EXPORTER_OTLP_ENDPOINT` and
 `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`. Use separate `OTEL_SERVICE_NAME`
 values for the adapters. Traces cover evaluation and Decision API calls;
-metrics cover evaluations, body sizes, policy decisions, and API durations.
+metrics cover evaluations, final outcomes, categorized evaluation failures, body
+sizes, policy decisions, and Decision API request counts and durations.
 
 ## Health and shutdown
 

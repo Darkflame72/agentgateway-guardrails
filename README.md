@@ -139,5 +139,19 @@ as a labeled ConfigMap for Grafana sidecar discovery
 canonical dashboard definition. Set `llm.enabled` or `mcp.enabled` to `false` to
 deploy only one adapter. See [chart values](charts/agentgateway-guardrails/values.yaml).
 
+On a release tagged `v1.2.3`, CI publishes the chart to GHCR as
+`oci://ghcr.io/darkflame72/charts/agentgateway-guardrails:1.2.3`; install it
+with:
+
+```sh
+helm upgrade --install guardrails \\
+  oci://ghcr.io/darkflame72/charts/agentgateway-guardrails \\
+  --version 1.2.3 \\
+  --set credentials.existingSecret=guardrails-model
+```
+
+Merges to `main` also publish an immutable chart version suffixed with the
+commit SHA. Pull requests lint and render the chart without publishing it.
+
 For development setup, lint, tests, and docs commands, see the
 [developer documentation](docs/index.md).

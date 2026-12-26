@@ -1,0 +1,16 @@
+{{- if .Values.grafanaDashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "guardrails.fullname" . }}-grafana-dashboard
+  labels:
+    {{- include "guardrails.labels" . | nindent 4 }}
+    {{- toYaml .Values.grafanaDashboard.labels | nindent 4 }}
+  {{- with .Values.grafanaDashboard.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  guardrails-dashboard.json: |
+{{ .Files.Get "files/guardrails-dashboard.json" | indent 4 }}
+{{- end }}

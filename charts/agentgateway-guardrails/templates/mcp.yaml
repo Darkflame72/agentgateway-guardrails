@@ -1,0 +1,113 @@
+{{- if .Values.mcp.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "guardrails.fullname" . }}-mcp
+  labels:
+    {{- include "guardrails.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  replicas: {{ .Values.mcp.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: mcp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: mcp
+      annotations:
+        {{- toYaml .Values.mcp.podAnnotations | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: mcp-guardrails
+          image: {{ include "guardrails.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /usr/local/bin/agentgateway-mcp-guardrails
+          args:
+            - --config
+            - /app/policies.yaml
+            - --listen-addr
+            - 0.0.0.0:{{ .Values.mcp.port }}
+            - --max-concurrent-decisions
+            - {{ .Values.mcp.maxConcurrentDecisions | quote }}
+          ports:
+            - name: ext-mcp
+              containerPort: {{ .Values.mcp.port }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: ext-mcp
+          livenessProbe:
+            tcpSocket:
+              port: ext-mcp
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-mcp" (include "guardrails.fullname" .) | quote }}
+            {{- if .Values.telemetry.enabled }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: {{ .Values.telemetry.protocol | quote }}
+            {{- if .Values.telemetry.endpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.telemetry.endpoint | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.telemetry }}
+            {{- if and (has $key (list "traces" "metrics" "logs")) $value }}
+            - name: {{ printf "OTEL_%s_EXPORTER" ($key | upper) }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          {{- if .Values.credentials.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.credentials.existingSecret }}
+          {{- end }}
+          volumeMounts:
+            - name: policies
+              mountPath: /app/policies.yaml
+              subPath: policies.yaml
+              readOnly: true
+      volumes:
+        - name: policies
+          configMap:
+            name: {{ include "guardrails.fullname" . }}-policies
+      {{- with .Values.mcp.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.mcp.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.mcp.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "guardrails.fullname" . }}-mcp
+  labels:
+    {{- include "guardrails.labels" . | nindent 4 }}
+    app.kubernetes.io/component: mcp
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: mcp
+  ports:
+    - name: ext-mcp
+      port: {{ .Values.mcp.port }}
+      targetPort: ext-mcp
+      protocol: TCP
+{{- end }}

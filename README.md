@@ -115,5 +115,29 @@ the LLM and MCP deployments. Telemetry records each evaluation and decision
 request; every policy rejection is logged with its policy ID and reason, while
 request and response content is omitted from logs and metrics.
 
+## Kubernetes with Helm
+
+The Helm chart deploys the LLM ExtProc and MCP ExtMcp adapters as separate
+Deployments and ClusterIP Services. Configure an existing Kubernetes Secret for
+the model API key; do not put credentials in `values.yaml`:
+
+```sh
+kubectl create secret generic guardrails-model \\
+  --from-literal=OPENAI_API_KEY="$OPENAI_API_KEY"
+helm upgrade --install guardrails ./charts/agentgateway-guardrails \\
+  --set credentials.existingSecret=guardrails-model \\
+  --set telemetry.endpoint=http://otel-collector.observability.svc:4318
+```
+
+Override `policies.content` with the policy YAML for your environment. The
+chart defaults to the repository's sample policies, configures separate OTel
+service names for the adapters, and mounts the policy file from a ConfigMap. It
+also bundles the Grafana dashboard from
+[the chart's dashboard file](charts/agentgateway-guardrails/files/guardrails-dashboard.json)
+as a labeled ConfigMap for Grafana sidecar discovery
+(`grafanaDashboard.enabled` and `grafanaDashboard.labels`). This is the single
+canonical dashboard definition. Set `llm.enabled` or `mcp.enabled` to `false` to
+deploy only one adapter. See [chart values](charts/agentgateway-guardrails/values.yaml).
+
 For development setup, lint, tests, and docs commands, see the
 [developer documentation](docs/index.md).

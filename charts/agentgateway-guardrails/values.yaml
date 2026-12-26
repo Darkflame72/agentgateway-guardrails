@@ -96,5 +96,12 @@ mcp:
 service:
   type: ClusterIP
 
+grafanaDashboard:
+  enabled: true
+  # Label watched by the Grafana sidecar dashboard provider.
+  labels:
+    grafana_dashboard: "1"
+  annotations: {}
+
 nameOverride: ""
 fullnameOverride: ""

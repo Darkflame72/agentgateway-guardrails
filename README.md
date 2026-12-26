@@ -139,5 +139,19 @@ as a labeled ConfigMap for Grafana sidecar discovery
 canonical dashboard definition. Set `llm.enabled` or `mcp.enabled` to `false` to
 deploy only one adapter. See [chart values](charts/agentgateway-guardrails/values.yaml).
 
+Every push to `main` publishes an immutable beta chart version suffixed with
+the commit SHA (for example, `0.1.0-beta.abc1234`) and points to the matching
+`sha-abc1234` image. Release tags publish stable chart versions. Install a
+release chart from GHCR with:
+
+```sh
+helm upgrade --install guardrails \\
+  oci://ghcr.io/darkflame72/charts/agentgateway-guardrails \\
+  --version 1.2.3 \\
+  --set credentials.existingSecret=guardrails-model
+```
+
+Pull requests lint and render the chart without publishing it.
+
 For development setup, lint, tests, and docs commands, see the
 [developer documentation](docs/index.md).

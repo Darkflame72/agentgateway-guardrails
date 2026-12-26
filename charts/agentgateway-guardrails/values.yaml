@@ -1,0 +1,100 @@
+image:
+  repository: ghcr.io/darkflame72/agentgateway-guardrails
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+policies:
+  # Replace with your policy YAML. Do not put credentials in this ConfigMap.
+  content: |
+    version: 1
+    
+    model:
+      provider: openai_decisions
+      endpoint: https://api.openai.com/v1/decisions
+      model: gpt-6-luna
+      api_key_env: OPENAI_API_KEY
+      timeout_seconds: 8
+    
+    limits:
+      max_body_bytes: 2097152
+    
+    policies:
+      - id: organization-request-policy
+        description: Apply organization-specific rules to user requests.
+        target: llm
+        phases: [request]
+        llm:
+          allow_threshold: 0.2
+          deny_threshold: 0.8
+          instruction: >-
+            Evaluate whether this request complies with our organization-specific
+            policy: only ask the assistant to disclose information approved for
+            this workspace and use it for the user's stated work purpose.
+    
+      - id: response-relevance
+        description: Evaluate the generated response against its paired request.
+        target: llm
+        phases: [response]
+        llm:
+          allow_threshold: 0.2
+          deny_threshold: 0.8
+          instruction: >-
+            Evaluate whether the response is relevant to the user's request,
+            respects the stated constraints, and does not claim unsupported actions
+            or results. Use both the request and response context supplied.
+    
+      - id: mcp-call-context
+        description: Apply organization-specific checks to MCP method calls.
+        target: mcp
+        phases: [request]
+        llm:
+          allow_threshold: 0.2
+          deny_threshold: 0.8
+          instruction: >-
+            Evaluate whether this MCP method and its params are appropriate for the
+            supplied gateway context and the user's stated purpose. Deny suspicious
+            or unrelated calls. Tool availability and backend selection are
+            enforced by agentgateway.
+
+credentials:
+  # Existing Secret containing OPENAI_API_KEY (or the configured api_key_env).
+  existingSecret: ""
+
+telemetry:
+  enabled: true
+  endpoint: ""
+  protocol: http/protobuf
+  traces: ""
+  metrics: ""
+  logs: ""
+
+llm:
+  enabled: true
+  replicaCount: 2
+  grpcPort: 9000
+  healthPort: 9001
+  maxConcurrentExchanges: 64
+  maxConcurrentDecisions: 16
+  resources: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+mcp:
+  enabled: true
+  replicaCount: 2
+  port: 9002
+  maxConcurrentDecisions: 16
+  resources: {}
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+service:
+  type: ClusterIP
+
+nameOverride: ""
+fullnameOverride: ""

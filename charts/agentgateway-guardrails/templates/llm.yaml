@@ -1,0 +1,124 @@
+{{- if .Values.llm.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "guardrails.fullname" . }}-llm
+  labels:
+    {{- include "guardrails.labels" . | nindent 4 }}
+    app.kubernetes.io/component: llm
+spec:
+  replicas: {{ .Values.llm.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: llm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: llm
+      annotations:
+        {{- toYaml .Values.llm.podAnnotations | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: llm-guardrails
+          image: {{ include "guardrails.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --config
+            - /app/policies.yaml
+            - --grpc-addr
+            - 0.0.0.0:{{ .Values.llm.grpcPort }}
+            - --health-addr
+            - 0.0.0.0:{{ .Values.llm.healthPort }}
+            - --max-concurrent-exchanges
+            - {{ .Values.llm.maxConcurrentExchanges | quote }}
+            - --max-concurrent-decisions
+            - {{ .Values.llm.maxConcurrentDecisions | quote }}
+          ports:
+            - name: ext-proc
+              containerPort: {{ .Values.llm.grpcPort }}
+              protocol: TCP
+            - name: health
+              containerPort: {{ .Values.llm.healthPort }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          resources:
+            {{- toYaml .Values.llm.resources | nindent 12 }}
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-llm" (include "guardrails.fullname" .) | quote }}
+            {{- if .Values.telemetry.enabled }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: {{ .Values.telemetry.protocol | quote }}
+            {{- if .Values.telemetry.endpoint }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.telemetry.endpoint | quote }}
+            {{- end }}
+            {{- range $key, $value := .Values.telemetry }}
+            {{- if and (has $key (list "traces" "metrics" "logs")) $value }}
+            - name: {{ printf "OTEL_%s_EXPORTER" ($key | upper) }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          {{- if .Values.credentials.existingSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.credentials.existingSecret }}
+          {{- end }}
+          volumeMounts:
+            - name: policies
+              mountPath: /app/policies.yaml
+              subPath: policies.yaml
+              readOnly: true
+      volumes:
+        - name: policies
+          configMap:
+            name: {{ include "guardrails.fullname" . }}-policies
+      {{- with .Values.llm.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.llm.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.llm.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "guardrails.fullname" . }}-llm
+  labels:
+    {{- include "guardrails.labels" . | nindent 4 }}
+    app.kubernetes.io/component: llm
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: llm
+  ports:
+    - name: ext-proc
+      port: {{ .Values.llm.grpcPort }}
+      targetPort: ext-proc
+      protocol: TCP
+    - name: health
+      port: {{ .Values.llm.healthPort }}
+      targetPort: health
+      protocol: TCP
+{{- end }}

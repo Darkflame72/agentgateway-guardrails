@@ -54,8 +54,8 @@ jobs:
             chart_version="${REF_NAME#v}"
             app_version="$REF_NAME"
           else
-            chart_version="0.1.0-main.${COMMIT_SHA::7}"
-            app_version="latest"
+            chart_version="0.1.0-beta.${COMMIT_SHA::7}"
+            app_version="sha-${COMMIT_SHA::7}"
           fi
           helm package charts/agentgateway-guardrails \
             --destination "$RUNNER_TEMP" \

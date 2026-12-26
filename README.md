@@ -150,8 +150,10 @@ helm upgrade --install guardrails \\
   --set credentials.existingSecret=guardrails-model
 ```
 
-Merges to `main` also publish an immutable chart version suffixed with the
-commit SHA. Pull requests lint and render the chart without publishing it.
+Every push to `main` publishes an immutable beta chart version suffixed with
+the commit SHA (for example, `0.1.0-beta.abc1234`) and points to the matching
+`sha-abc1234` image. Release tags publish stable chart versions. Pull requests
+lint and render the chart without publishing it.
 
 For development setup, lint, tests, and docs commands, see the
 [developer documentation](docs/index.md).

@@ -281,14 +281,18 @@ impl Evaluator {
                 &mut HeaderInjector(&mut headers),
             );
         });
-        let response: serde_json::Value = request
+        let response = request
             .headers(headers)
             .json(&payload)
             .send()
             .await
-            .context("call decision model")?
-            .error_for_status()
-            .context("decision model returned an error status")?
+            .context("call decision model")?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.bytes().await.unwrap_or_default();
+            bail!("{}", provider_http_error(status, &body));
+        }
+        let response: serde_json::Value = response
             .json()
             .await
             .context("parse decision model response")?;
@@ -331,6 +335,37 @@ fn read_probability(value: Option<&serde_json::Value>) -> Result<f64> {
         bail!("decision model probability is outside [0, 1]");
     }
     Ok(value)
+}
+
+fn provider_http_error(status: reqwest::StatusCode, body: &[u8]) -> String {
+    let (code, message) = provider_error_details(body);
+    format!(
+        "decision model returned HTTP {status} (provider_code={code}, provider_message={message})"
+    )
+}
+
+fn provider_error_details(body: &[u8]) -> (String, String) {
+    const MAX_FIELD: usize = 160;
+    let parsed: serde_json::Value = match serde_json::from_slice(body) {
+        Ok(value) => value,
+        Err(_) => return ("unavailable".into(), "unavailable".into()),
+    };
+    let error = parsed.get("error").unwrap_or(&parsed);
+    let field = |name: &str| {
+        error
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(|value| {
+                value
+                    .chars()
+                    .filter(|ch| ch.is_ascii_alphanumeric() || " ._:-".contains(*ch))
+                    .take(MAX_FIELD)
+                    .collect::<String>()
+            })
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "unavailable".into())
+    };
+    (field("code"), field("message"))
 }
 
 fn failure_category(error: &str) -> &'static str {
@@ -470,6 +505,31 @@ fn microsoft_probability(response: &serde_json::Value, name: &str) -> Result<f64
 mod tests {
     use super::*;
     use crate::config::{Limits, Policy};
+
+    #[test]
+    fn extracts_bounded_sanitized_provider_error_details() {
+        let failure = provider_http_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            br#"{"error":{"code":"model_unavailable","message":"Try again\nwith details: <token>"}}"#,
+        );
+        assert!(failure.contains("HTTP 500"));
+        assert!(failure.contains("provider_code=model_unavailable"));
+        assert!(failure.contains("provider_message=Try againwith details: token"));
+        let (code, message) = provider_error_details(
+            br#"{"error":{"code":"model_unavailable","message":"Try again\nwith details: <token>"}}"#,
+        );
+        assert_eq!(code, "model_unavailable");
+        assert_eq!(message, "Try againwith details: token");
+
+        let oversized = format!("{{\"error\":{{\"message\":\"{}\"}}}}", "x".repeat(500));
+        let (code, message) = provider_error_details(oversized.as_bytes());
+        assert_eq!(code, "unavailable");
+        assert_eq!(message.len(), 160);
+        assert_eq!(
+            provider_error_details(b"not-json"),
+            ("unavailable".into(), "unavailable".into())
+        );
+    }
 
     #[test]
     fn categorizes_evaluation_failures_with_bounded_labels() {

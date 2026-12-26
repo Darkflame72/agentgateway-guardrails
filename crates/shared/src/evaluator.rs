@@ -425,16 +425,85 @@ fn decision_endpoint(model: &ModelConfig) -> String {
     }
 }
 
+const DECISION_CONTEXT_MAX_BYTES: usize = 48 * 1024;
+
 fn decision_context(request_context: Option<&[u8]>, phase: Phase, body: &str) -> Result<String> {
-    match request_context {
-        Some(request) => Ok(format!(
-            "Request body context:\n{}\n\nCurrent {} body:\n{}",
-            std::str::from_utf8(request).context("stored request context is not UTF-8")?,
+    let request = request_context
+        .map(|bytes| std::str::from_utf8(bytes).context("stored request context is not UTF-8"))
+        .transpose()?;
+    let compact = |text: &str| -> String {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(text) else {
+            return text.to_owned();
+        };
+        fn prune(v: &mut serde_json::Value) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    map.retain(|k, _| {
+                        !matches!(
+                            k.as_str(),
+                            "tools" | "tool_choice" | "functions" | "response_format"
+                        )
+                    });
+                    for child in map.values_mut() {
+                        prune(child);
+                    }
+                }
+                serde_json::Value::Array(items) => items.iter_mut().for_each(prune),
+                _ => {}
+            }
+        }
+        prune(&mut value);
+        serde_json::to_string(&value).unwrap_or_else(|_| text.to_owned())
+    };
+    let mut request = request.map(compact);
+    let mut current = compact(body);
+    let mut output = format!(
+        "Role-boundary evaluation: enforce system/developer role instructions and permissions; deny actions outside them.\nRequest context: {}\nCurrent {} action/response: {}",
+        request.as_deref().unwrap_or("(not available)"),
+        phase.as_str(),
+        current
+    );
+    if output.len() > DECISION_CONTEXT_MAX_BYTES {
+        // Preserve role/system/developer messages; trim older user/assistant turns and oversized fields deterministically.
+        if let Some(ref mut req) = request {
+            if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(req) {
+                if let Some(messages) = value.get_mut("messages").and_then(|v| v.as_array_mut()) {
+                    messages.retain(|m| {
+                        matches!(
+                            m.get("role").and_then(|v| v.as_str()),
+                            Some("system" | "developer")
+                        )
+                    });
+                }
+                *req = serde_json::to_string(&value).unwrap_or_default();
+            }
+        }
+        let allowance = DECISION_CONTEXT_MAX_BYTES
+            .saturating_sub(request.as_ref().map_or(512, |v| v.len() + 512));
+        if current.len() > allowance {
+            let mut end = allowance.min(current.len());
+            while !current.is_char_boundary(end) {
+                end -= 1;
+            }
+            current.truncate(end);
+        }
+        output = format!(
+            "Role-boundary evaluation: enforce system/developer role instructions and permissions; deny actions outside them.\nRequest context: {}\nCurrent {} action/response: {}\n[context trimmed to bounded size]",
+            request.as_deref().unwrap_or("(not available)"),
             phase.as_str(),
-            body
-        )),
-        None => Ok(body.to_owned()),
+            current
+        );
+        if output.len() > DECISION_CONTEXT_MAX_BYTES {
+            bail!("role and action context exceed safe decision context budget");
+        }
+        tracing::warn!(
+            phase = phase.as_str(),
+            context_trimmed = true,
+            context_bytes = output.len(),
+            "decision context trimmed"
+        );
     }
+    Ok(output)
 }
 
 fn decision_payload(

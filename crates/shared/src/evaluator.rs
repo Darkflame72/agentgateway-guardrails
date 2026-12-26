@@ -465,18 +465,18 @@ fn decision_context(request_context: Option<&[u8]>, phase: Phase, body: &str) ->
     );
     if output.len() > DECISION_CONTEXT_MAX_BYTES {
         // Preserve role/system/developer messages; trim older user/assistant turns and oversized fields deterministically.
-        if let Some(ref mut req) = request {
-            if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(req) {
-                if let Some(messages) = value.get_mut("messages").and_then(|v| v.as_array_mut()) {
-                    messages.retain(|m| {
-                        matches!(
-                            m.get("role").and_then(|v| v.as_str()),
-                            Some("system" | "developer")
-                        )
-                    });
-                }
-                *req = serde_json::to_string(&value).unwrap_or_default();
+        if let Some(ref mut req) = request
+            && let Ok(mut value) = serde_json::from_str::<serde_json::Value>(req)
+        {
+            if let Some(messages) = value.get_mut("messages").and_then(|v| v.as_array_mut()) {
+                messages.retain(|m| {
+                    matches!(
+                        m.get("role").and_then(|v| v.as_str()),
+                        Some("system" | "developer")
+                    )
+                });
             }
+            *req = serde_json::to_string(&value).unwrap_or_default();
         }
         let allowance = DECISION_CONTEXT_MAX_BYTES
             .saturating_sub(request.as_ref().map_or(512, |v| v.len() + 512));
@@ -749,7 +749,7 @@ mod tests {
         let response = r#"{"tool_calls":[{"function":{"name":"search","arguments":"{\"query\":\"weather\"}"}}]}"#;
         let context = decision_context(Some(request), Phase::Response, response).unwrap();
         assert!(context.contains("Find the forecast"));
-        assert!(context.contains("Current response body"));
+        assert!(context.contains("Current response action/response"));
         assert!(context.contains("weather"));
     }
 

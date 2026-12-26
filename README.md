@@ -132,10 +132,12 @@ helm upgrade --install guardrails ./charts/agentgateway-guardrails \\
 Override `policies.content` with the policy YAML for your environment. The
 chart defaults to the repository's sample policies, configures separate OTel
 service names for the adapters, and mounts the policy file from a ConfigMap. It
-also bundles the Grafana dashboard as a labeled ConfigMap for Grafana sidecar
-dashboard discovery (`grafanaDashboard.enabled` and `grafanaDashboard.labels`).
-Set `llm.enabled` or `mcp.enabled` to `false` to deploy only one adapter. See
-[chart values](charts/agentgateway-guardrails/values.yaml).
+also bundles the Grafana dashboard from
+[the chart's dashboard file](charts/agentgateway-guardrails/files/guardrails-dashboard.json)
+as a labeled ConfigMap for Grafana sidecar discovery
+(`grafanaDashboard.enabled` and `grafanaDashboard.labels`). This is the single
+canonical dashboard definition. Set `llm.enabled` or `mcp.enabled` to `false` to
+deploy only one adapter. See [chart values](charts/agentgateway-guardrails/values.yaml).
 
 For development setup, lint, tests, and docs commands, see the
 [developer documentation](docs/index.md).

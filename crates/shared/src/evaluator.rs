@@ -21,6 +21,7 @@ pub struct PolicyResult {
     pub decision: Decision,
     pub policy_id: String,
     pub reason: String,
+    pub probability: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
@@ -104,6 +105,12 @@ impl Evaluator {
             self.evaluate_inner(config, phase, body, request_context, target)
                 .await
         };
+        if let Err(error) = &result {
+            let category = failure_category(&format!("{error:#}"));
+            self.telemetry
+                .record_evaluation_failure(phase.as_str(), category);
+            tracing::error!(phase = phase.as_str(), failure_category = category, error = %error, "guardrail evaluation failed");
+        }
         let outcome = match &result {
             Ok(evaluation) if evaluation.allowed && opaque_content => "bypass",
             Ok(evaluation) if evaluation.allowed => "allow",
@@ -115,13 +122,21 @@ impl Evaluator {
             .record_evaluation(phase.as_str(), outcome, started.elapsed(), body.len());
         if let Ok(evaluation) = &result {
             for policy_result in &evaluation.matched {
-                if matches!(policy_result.decision, Decision::Deny) {
-                    tracing::warn!(
+                match policy_result.decision {
+                    Decision::Deny => tracing::warn!(
                         phase = phase.as_str(),
                         policy_id = %policy_result.policy_id,
+                        probability = policy_result.probability,
                         reason = %policy_result.reason,
-                        "guardrail policy rejected content"
-                    );
+                        "guardrail policy denied content"
+                    ),
+                    Decision::Allow => tracing::info!(
+                        phase = phase.as_str(),
+                        policy_id = %policy_result.policy_id,
+                        probability = policy_result.probability,
+                        reason = %policy_result.reason,
+                        "guardrail policy allowed content"
+                    ),
                 }
                 self.telemetry.record_policy_decision(
                     match policy_result.decision {
@@ -167,16 +182,28 @@ impl Evaluator {
                 .evaluate_decisions(model, &llm_checks, &decision_context)
                 .await?;
             for ((policy_id, check), probability) in llm_checks.into_iter().zip(denied) {
-                if let Some(reason) = probability_decision(probability, &check) {
-                    results.push(PolicyResult {
-                        decision: Decision::Deny,
-                        policy_id,
-                        reason,
-                    });
-                }
+                let decision = if probability <= check.allow_threshold {
+                    Decision::Allow
+                } else {
+                    Decision::Deny
+                };
+                let reason = probability_decision(probability, &check).unwrap_or_else(|| {
+                    format!(
+                        "policy violation probability {probability:.3} was at or below allow threshold {:.3}",
+                        check.allow_threshold
+                    )
+                });
+                results.push(PolicyResult {
+                    decision,
+                    policy_id,
+                    reason,
+                    probability: Some(probability),
+                });
             }
         }
-        let allowed = results.is_empty();
+        let allowed = results
+            .iter()
+            .all(|result| matches!(result.decision, Decision::Allow));
         Ok(Evaluation {
             allowed,
             body: content.into_bytes(),
@@ -306,6 +333,21 @@ fn read_probability(value: Option<&serde_json::Value>) -> Result<f64> {
     Ok(value)
 }
 
+fn failure_category(error: &str) -> &'static str {
+    let error = error.to_ascii_lowercase();
+    if error.contains("timed out") || error.contains("timeout") {
+        "timeout"
+    } else if error.contains("api key") {
+        "configuration"
+    } else if error.contains("status") || error.contains("http") {
+        "provider_error"
+    } else if error.contains("parse") || error.contains("missing answer") {
+        "invalid_provider_response"
+    } else {
+        "other"
+    }
+}
+
 fn probability_decision(probability: f64, check: &LlmCheck) -> Option<String> {
     if probability <= check.allow_threshold {
         return None;
@@ -428,6 +470,23 @@ fn microsoft_probability(response: &serde_json::Value, name: &str) -> Result<f64
 mod tests {
     use super::*;
     use crate::config::{Limits, Policy};
+
+    #[test]
+    fn categorizes_evaluation_failures_with_bounded_labels() {
+        assert_eq!(
+            failure_category("timed out waiting for capacity"),
+            "timeout"
+        );
+        assert_eq!(
+            failure_category("decision model returned an error status"),
+            "provider_error"
+        );
+        assert_eq!(
+            failure_category("parse decision model response"),
+            "invalid_provider_response"
+        );
+        assert_eq!(failure_category("unexpected failure"), "other");
+    }
 
     fn policy_file(policy: Policy) -> PolicyFile {
         let mut file = PolicyFile {

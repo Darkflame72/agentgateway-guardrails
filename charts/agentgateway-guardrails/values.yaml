@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/darkflame72/agentgateway-guardrails
-  tag: ""
+  tag: "@sha256:7af602504b1ed7ae709efc4c5a8c8a75670570f11fcaba310cd3760c17a3776e"
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 

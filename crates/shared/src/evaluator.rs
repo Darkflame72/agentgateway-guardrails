@@ -464,19 +464,39 @@ fn decision_context(request_context: Option<&[u8]>, phase: Phase, body: &str) ->
         current
     );
     if output.len() > DECISION_CONTEXT_MAX_BYTES {
-        // Preserve role/system/developer messages; trim older user/assistant turns and oversized fields deterministically.
+        // Keep role instructions and the latest user turn, dropping older conversational turns.
         if let Some(ref mut req) = request
             && let Ok(mut value) = serde_json::from_str::<serde_json::Value>(req)
         {
             if let Some(messages) = value.get_mut("messages").and_then(|v| v.as_array_mut()) {
+                let latest_user = messages
+                    .iter()
+                    .rposition(|m| m.get("role").and_then(|v| v.as_str()) == Some("user"));
+                let mut index = 0;
                 messages.retain(|m| {
-                    matches!(
+                    let keep = matches!(
                         m.get("role").and_then(|v| v.as_str()),
                         Some("system" | "developer")
-                    )
+                    ) || (Some(index) == latest_user
+                        && m.get("role").and_then(|v| v.as_str()) == Some("user"));
+                    index += 1;
+                    keep
                 });
             }
-            *req = serde_json::to_string(&value).unwrap_or_default();
+            *req = serde_json::to_string(&value).unwrap_or_else(|_| req.clone());
+        }
+        // Bound preserved request instructions/context too; otherwise a large system message
+        // can consume the entire budget and cause every evaluation to fail.
+        if let Some(ref mut req) = request {
+            const REQUEST_CONTEXT_MAX_BYTES: usize = 20 * 1024;
+            if req.len() > REQUEST_CONTEXT_MAX_BYTES {
+                let mut end = REQUEST_CONTEXT_MAX_BYTES;
+                while !req.is_char_boundary(end) {
+                    end -= 1;
+                }
+                req.truncate(end);
+                req.push_str("\n[request context trimmed]");
+            }
         }
         let allowance = DECISION_CONTEXT_MAX_BYTES
             .saturating_sub(request.as_ref().map_or(512, |v| v.len() + 512));
@@ -494,7 +514,33 @@ fn decision_context(request_context: Option<&[u8]>, phase: Phase, body: &str) ->
             current
         );
         if output.len() > DECISION_CONTEXT_MAX_BYTES {
-            bail!("role and action context exceed safe decision context budget");
+            // Keep the current action intact and shed more request history rather than
+            // failing the guardrail check solely because context is oversized.
+            if let Some(ref mut req) = request {
+                let request_limit = DECISION_CONTEXT_MAX_BYTES.saturating_sub(current.len() + 512);
+                if req.len() > request_limit {
+                    let mut end = request_limit.min(req.len());
+                    while !req.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    req.truncate(end);
+                    req.push_str("\n[request context trimmed]");
+                }
+            }
+            output = format!(
+                "Role-boundary evaluation: enforce system/developer role instructions and permissions; deny actions outside them.\nRequest context: {}\nCurrent {} action/response: {}\n[context trimmed to bounded size]",
+                request.as_deref().unwrap_or("(not available)"),
+                phase.as_str(),
+                current
+            );
+            // The action is already budgeted above; this guard covers fixed formatting overhead.
+            if output.len() > DECISION_CONTEXT_MAX_BYTES {
+                let mut end = DECISION_CONTEXT_MAX_BYTES;
+                while !output.is_char_boundary(end) {
+                    end -= 1;
+                }
+                output.truncate(end);
+            }
         }
         tracing::warn!(
             phase = phase.as_str(),

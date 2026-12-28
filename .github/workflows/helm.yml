@@ -1,0 +1,65 @@
+name: Helm chart
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+
+      - name: Lint and render chart
+        run: |
+          helm lint charts/agentgateway-guardrails
+          helm template guardrails charts/agentgateway-guardrails >/dev/null
+
+      - name: Log in to GitHub Container Registry
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_OWNER: ${{ github.repository_owner }}
+        run: |
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io \
+            --username "$GH_ACTOR" --password-stdin
+          echo "CHART_REGISTRY=ghcr.io/$(printf '%s' "$GH_OWNER" | tr '[:upper:]' '[:lower:]')/charts" >> "$GITHUB_ENV"
+
+      - name: Package and publish chart
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [ "$REF_TYPE" = "tag" ]; then
+            chart_version="${REF_NAME#v}"
+            app_version="$REF_NAME"
+          else
+            chart_version="0.1.0-beta.${COMMIT_SHA::7}"
+            app_version="sha-${COMMIT_SHA::7}"
+          fi
+          helm package charts/agentgateway-guardrails \
+            --destination "$RUNNER_TEMP" \
+            --version "$chart_version" \
+            --app-version "$app_version"
+          helm push "$RUNNER_TEMP/agentgateway-guardrails-${chart_version}.tgz" \
+            "oci://$CHART_REGISTRY"
